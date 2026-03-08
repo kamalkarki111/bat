@@ -29,25 +29,13 @@ use crate::error::*;
 use crate::input::OpenedInput;
 use crate::line_range::{MaxBufferedLineNumber, RangeCheckResult};
 use crate::output::OutputHandle;
-use crate::preprocessor::{
-    expand_tabs, replace_nonprintable, sanitize_for_terminal, strip_ansi, strip_overstrike,
-};
+use crate::preprocessor::{expand_tabs, replace_nonprintable, strip_ansi, strip_overstrike};
 use crate::style::StyleComponent;
 use crate::terminal::{as_terminal_escaped, to_ansi_color};
 use crate::vscreen::{AnsiStyle, EscapeSequence, EscapeSequenceIterator};
 use crate::wrapping::WrappingMode;
 use crate::BinaryBehavior;
 use crate::StripAnsiMode;
-
-// Return the displayed width of a character.
-//
-// Control characters (0x00..=0x1F and 0x7F) are rendered by the terminal
-// in caret notation (e.g. ^@, ^A, ..., ^?), which occupies two columns.
-// UnicodeWidthChar::width() returns None for these, so we map them to 2
-// here instead of the previous default of 0.
-fn char_width(c: char) -> usize {
-    c.width().unwrap_or(if c.is_control() { 2 } else { 0 })
-}
 
 const ANSI_UNDERLINE_ENABLE: EscapeSequence = EscapeSequence::CSI {
     raw_sequence: "\x1B[4m",
@@ -491,7 +479,7 @@ impl Printer for InteractivePrinter<'_> {
                      (but will be present if the output of 'bat' is piped). You can use 'bat -A' \
                      to show the binary file contents.",
                     Yellow.paint("[bat warning]"),
-                    sanitize_for_terminal(&input.description.summary()),
+                    input.description.summary(),
                 )?;
             } else if self.config.style_components.grid() {
                 self.print_horizontal_line(handle, '┬')?;
@@ -545,11 +533,9 @@ impl Printer for InteractivePrinter<'_> {
                         "{}{}{mode}",
                         description
                             .kind()
-                            .map(|kind| format!("{}: ", sanitize_for_terminal(kind)))
+                            .map(|kind| format!("{kind}: "))
                             .unwrap_or_else(|| "".into()),
-                        self.colors
-                            .header_value
-                            .paint(sanitize_for_terminal(description.title())),
+                        self.colors.header_value.paint(description.title()),
                     );
                     self.print_header_multiline_component(handle, &header_filename)
                 }
@@ -807,7 +793,7 @@ impl Printer for InteractivePrinter<'_> {
 
                             for c in text.chars() {
                                 // calculate the displayed width for next character
-                                let cw = char_width(c);
+                                let cw = c.width().unwrap_or(0);
                                 current_width += cw;
 
                                 // Track whitespace positions for word wrapping.
@@ -882,8 +868,10 @@ impl Printer for InteractivePrinter<'_> {
                                     if let Some(rs) = rest_start {
                                         // Word wrap: carry remainder to next line.
                                         let remainder = line_buf[rs..].to_string();
-                                        let rem_width: usize =
-                                            remainder.chars().map(char_width).sum();
+                                        let rem_width: usize = remainder
+                                            .chars()
+                                            .map(|ch| ch.width().unwrap_or(0))
+                                            .sum();
                                         line_buf.clear();
                                         line_buf.push_str(&remainder);
                                         current_width = rem_width + cw;

@@ -1,2 +1,2 @@
 [mappings]
-"XML" = ["*.csproj", "*.vbproj", "*.props", "*.targets", "*.slnx"]
+"XML" = ["*.csproj", "*.vbproj", "*.props", "*.targets"]

@@ -259,9 +259,7 @@ pub fn list_themes(
 fn set_terminal_title_to(new_terminal_title: String) {
     let osc_command_for_setting_terminal_title = "\x1b]0;";
     let osc_end_command = "\x07";
-    // Prevent BEL/ESC/C1 bytes in the title from terminating or nesting the OSC.
-    let safe_title = bat::sanitize_for_terminal(&new_terminal_title);
-    print!("{osc_command_for_setting_terminal_title}{safe_title}{osc_end_command}");
+    print!("{osc_command_for_setting_terminal_title}{new_terminal_title}{osc_end_command}");
     io::stdout().flush().unwrap();
 }
 
@@ -287,28 +285,7 @@ fn run_controller(inputs: Vec<Input>, config: &Config, cache_dir: &Path) -> Resu
 
 #[cfg(feature = "bugreport")]
 fn invoke_bugreport(app: &App, cache_dir: &Path) {
-    use bugreport::{bugreport, collector::*, format::Markdown, report::ReportEntry};
-
-    struct ColorSchemeCollector;
-
-    impl Collector for ColorSchemeCollector {
-        fn description(&self) -> &str {
-            "Detected terminal color scheme"
-        }
-
-        fn collect(
-            &mut self,
-            _: &bugreport::CrateInfo,
-        ) -> std::result::Result<ReportEntry, CollectionError> {
-            let color_scheme = bat::theme::color_scheme(bat::theme::DetectColorScheme::Always);
-            let text = match color_scheme {
-                Some(bat::theme::ColorScheme::Dark) => "dark",
-                Some(bat::theme::ColorScheme::Light) => "light",
-                None => "not detected",
-            };
-            Ok(ReportEntry::Text(text.to_string()))
-        }
-    }
+    use bugreport::{bugreport, collector::*, format::Markdown};
     let pager = bat::config::get_pager_executable(
         app.matches.get_one::<String>("pager").map(|s| s.as_str()),
     )
@@ -330,9 +307,6 @@ fn invoke_bugreport(app: &App, cache_dir: &Path) {
             "BAT_STYLE",
             "BAT_TABS",
             "BAT_THEME",
-            "BAT_WIDTH",
-            bat::theme::env::BAT_THEME_DARK,
-            bat::theme::env::BAT_THEME_LIGHT,
             "COLORTERM",
             "LANG",
             "LC_ALL",
@@ -352,7 +326,6 @@ fn invoke_bugreport(app: &App, cache_dir: &Path) {
             custom_assets_metadata,
         ))
         .info(DirectoryEntries::new("Custom assets", cache_dir))
-        .info(ColorSchemeCollector)
         .info(CompileTimeInformation::default());
 
     #[cfg(feature = "paging")]

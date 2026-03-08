@@ -4,7 +4,6 @@ import itertools
 import subprocess
 import pathlib
 import shutil
-from typing import Iterable
 
 
 def generate_snapshots():
@@ -20,23 +19,22 @@ def generate_snapshots():
 
 
 def generate_style_snapshot(style):
-    generate_snapshot(style.replace(",", "_"), ["--style={}".format(style)])
+    generate_snapshot(style.replace(",", "_"), "--style={}".format(style))
 
 
-def generate_snapshot(name: str, arguments: Iterable[str]):
-    output_file = "output/{name}.snapshot.txt".format(name=name)
-    command = [
-        "cargo", "run", "--", "--paging=never", "--color=never",
-        "--decorations=always", *arguments, "sample.rs"
-    ]
+def generate_snapshot(name, arguments):
+    command = "cargo run -- --paging=never --color=never --decorations=always "
+    command += "{args} sample.rs > output/{name}.snapshot.txt".format(
+        name=name,
+        args=arguments
+    )
     print("generating snapshot for {}".format(name))
-    with open(output_file, "w") as f:
-        subprocess.call(command, stdout=f)
+    subprocess.call(command, shell=True)
 
 
 def build_bat():
     print("building bat")
-    subprocess.call(["cargo", "build"], cwd="../..")
+    subprocess.call("cargo build", cwd="../..", shell=True)
 
 
 def prepare_output_dir():
@@ -51,7 +49,7 @@ def modify_sample_file():
 
 def undo_sample_file_modification():
     print("undoing sample.rs modifications")
-    subprocess.call(["git", "checkout", "--", "sample.rs"])
+    subprocess.call("git checkout -- sample.rs", shell=True)
 
 
 build_bat()
