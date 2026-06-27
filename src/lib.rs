@@ -28,7 +28,9 @@ pub mod assets_metadata {
     pub use super::assets::assets_metadata::*;
 }
 pub mod config;
+pub mod contrast;
 pub mod controller;
+pub(crate) mod json_output;
 mod decorations;
 mod diff;
 pub mod error;
@@ -53,6 +55,7 @@ pub mod theme;
 mod vscreen;
 pub(crate) mod wrapping;
 
+pub use contrast::{contrast_from_names, ContrastColors, RgbColor};
 pub use nonprintable_notation::{BinaryBehavior, NonprintableNotation};
 pub use preprocessor::sanitize_for_terminal;
 pub use preprocessor::StripAnsiMode;

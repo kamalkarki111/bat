@@ -1,3 +1,4 @@
+use crate::contrast::ContrastColors;
 use crate::line_range::{HighlightedLineRanges, LineRanges};
 use crate::nonprintable_notation::{BinaryBehavior, NonprintableNotation};
 #[cfg(feature = "paging")]
@@ -116,6 +117,15 @@ pub struct Config<'a> {
 
     /// Whether or not to use unbuffered input reading for streaming use cases
     pub unbuffered: bool,
+
+    /// When set, render using only these two colors (fg text + bg) and print
+    /// the WCAG contrast ratio after each file. Opt-in via `--contrast`; default
+    /// is `None` so existing behavior is unchanged.
+    pub contrast: Option<ContrastColors>,
+
+    /// When set (CLI `--json-output`, requires `--plain`), emit a JSON array of
+    /// lines with `line_number`, `text`, and `syntax_tokens` instead of terminal text.
+    pub json_output: bool,
 }
 
 #[cfg(all(feature = "minimal-application", feature = "paging"))]

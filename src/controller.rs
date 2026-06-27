@@ -12,6 +12,7 @@ use crate::line_range::{LineRanges, MaxBufferedLineNumber, RangeCheckResult};
 use crate::output::{OutputHandle, OutputType};
 #[cfg(feature = "paging")]
 use crate::paging::PagingMode;
+use crate::json_output::JsonPrinter;
 use crate::printer::{InteractivePrinter, Printer, SimplePrinter};
 use std::collections::VecDeque;
 use std::io::{self, BufRead, Write};
@@ -189,7 +190,13 @@ impl Controller<'_> {
             None
         };
 
-        let mut printer: Box<dyn Printer> = if self.config.loop_through {
+        let mut printer: Box<dyn Printer> = if self.config.json_output {
+            Box::new(JsonPrinter::new(
+                self.config,
+                self.assets,
+                &mut opened_input,
+            )?)
+        } else if self.config.loop_through {
             Box::new(SimplePrinter::new(self.config))
         } else {
             Box::new(InteractivePrinter::new(

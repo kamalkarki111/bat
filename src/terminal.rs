@@ -3,6 +3,8 @@ use nu_ansi_term::{self, Style};
 
 use syntect::highlighting::{self, FontStyle};
 
+use crate::contrast::ContrastColors;
+
 pub fn to_ansi_color(color: highlighting::Color, true_color: bool) -> Option<nu_ansi_term::Color> {
     if color.a == 0 {
         // Themes can specify one of the user-configurable terminal colors by
@@ -46,16 +48,29 @@ pub fn to_ansi_color(color: highlighting::Color, true_color: bool) -> Option<nu_
     }
 }
 
-pub fn as_terminal_escaped(
+/// Render highlighted text as ANSI. When `contrast` is `Some`, every span uses
+/// only the configured foreground and background (syntax theme colors are ignored).
+pub fn as_terminal_escaped_with_contrast(
     style: highlighting::Style,
     text: &str,
     true_color: bool,
     colored: bool,
     italics: bool,
     background_color: Option<highlighting::Color>,
+    contrast: Option<ContrastColors>,
 ) -> String {
     if text.is_empty() {
         return text.to_string();
+    }
+
+    if let Some(c) = contrast {
+        // Two-color mode: force fg/bg only; drop font styles so the palette stays exact.
+        let paint_style = Style {
+            foreground: Some(Rgb(c.foreground.r, c.foreground.g, c.foreground.b)),
+            background: Some(Rgb(c.background.r, c.background.g, c.background.b)),
+            ..Style::default()
+        };
+        return paint_style.paint(text).to_string();
     }
 
     let mut style = if !colored {

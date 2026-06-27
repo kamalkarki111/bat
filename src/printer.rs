@@ -33,7 +33,7 @@ use crate::preprocessor::{
     expand_tabs, replace_nonprintable, sanitize_for_terminal, strip_ansi, strip_overstrike,
 };
 use crate::style::StyleComponent;
-use crate::terminal::{as_terminal_escaped, to_ansi_color};
+use crate::terminal::{as_terminal_escaped_with_contrast, to_ansi_color};
 use crate::vscreen::{AnsiStyle, EscapeSequence, EscapeSequenceIterator};
 use crate::wrapping::WrappingMode;
 use crate::BinaryBehavior;
@@ -124,7 +124,12 @@ impl Printer for SimplePrinter<'_> {
         Ok(())
     }
 
-    fn print_footer(&mut self, _handle: &mut OutputHandle, _input: &OpenedInput) -> Result<()> {
+    fn print_footer(&mut self, handle: &mut OutputHandle, _input: &OpenedInput) -> Result<()> {
+        // Contrast mode should not use the simple (loop-through) printer in practice,
+        // but print the ratio here too so the feature works if loop_through is forced.
+        if let Some(contrast) = self.config.contrast {
+            writeln!(handle, "{}", contrast.summary_line())?;
+        }
         Ok(())
     }
 
@@ -224,7 +229,9 @@ impl<'a> InteractivePrinter<'a> {
 
         let background_color_highlight = theme.settings.line_highlight;
 
-        let colors = if config.colored_output {
+        let colors = if let Some(contrast) = config.contrast {
+            Colors::contrast(contrast)
+        } else if config.colored_output {
             Colors::colored(theme, config.true_color)
         } else {
             Colors::plain()
@@ -590,10 +597,33 @@ impl Printer for InteractivePrinter<'_> {
                 || self.config.show_nonprintable
                 || matches!(self.config.binary, BinaryBehavior::AsText))
         {
-            self.print_horizontal_line(handle, '┴')
-        } else {
-            Ok(())
+            self.print_horizontal_line(handle, '┴')?;
         }
+
+        // Opt-in contrast mode: report WCAG ratio after each file.
+        if let Some(contrast) = self.config.contrast {
+            let line = contrast.summary_line();
+            if self.config.colored_output {
+                let style = Style {
+                    foreground: Some(nu_ansi_term::Color::Rgb(
+                        contrast.foreground.r,
+                        contrast.foreground.g,
+                        contrast.foreground.b,
+                    )),
+                    background: Some(nu_ansi_term::Color::Rgb(
+                        contrast.background.r,
+                        contrast.background.g,
+                        contrast.background.b,
+                    )),
+                    ..Style::default()
+                };
+                writeln!(handle, "{}", style.paint(line))?;
+            } else {
+                writeln!(handle, "{line}")?;
+            }
+        }
+
+        Ok(())
     }
 
     fn print_snip(&mut self, handle: &mut OutputHandle) -> Result<()> {
@@ -705,21 +735,27 @@ impl Printer for InteractivePrinter<'_> {
         let mut cursor_total: usize = 0;
         let mut panel_wrap: Option<String> = None;
 
-        // Line highlighting
-        let highlight_this_line = self
-            .config
-            .highlighted_lines
-            .0
-            .check(line_number, max_buffered_line_number)
-            == RangeCheckResult::InRange;
+        // Line highlighting (skip theme-specific highlight chrome in contrast mode)
+        let highlight_this_line = self.config.contrast.is_none()
+            && self
+                .config
+                .highlighted_lines
+                .0
+                .check(line_number, max_buffered_line_number)
+                == RangeCheckResult::InRange;
 
         if highlight_this_line && self.config.theme == "ansi" {
             self.ansi_style.update(ANSI_UNDERLINE_ENABLE);
         }
 
-        let background_color = self
-            .background_color_highlight
-            .filter(|_| highlight_this_line);
+        let contrast = self.config.contrast;
+        // In contrast mode always paint the full line background.
+        let contrast_bg = contrast.map(|c| c.background.to_syntect());
+
+        let background_color = contrast_bg.or_else(|| {
+            self.background_color_highlight
+                .filter(|_| highlight_this_line)
+        });
 
         // Line decorations.
         if self.panel_width > 0 {
@@ -752,13 +788,14 @@ impl Printer for InteractivePrinter<'_> {
                             write!(
                                 handle,
                                 "{}{}",
-                                as_terminal_escaped(
+                                as_terminal_escaped_with_contrast(
                                     style,
                                     &format!("{}{text_trimmed}", self.ansi_style),
                                     true_color,
                                     colored_output,
                                     italics,
-                                    background_color
+                                    background_color,
+                                    contrast,
                                 ),
                                 self.ansi_style.to_reset_sequence(),
                             )?;
@@ -784,8 +821,12 @@ impl Printer for InteractivePrinter<'_> {
 
                         // ANSI escape passthrough.
                         _ => {
-                            write!(handle, "{}", chunk.raw())?;
-                            self.ansi_style.update(chunk);
+                            if contrast.is_some() {
+                                // Drop embedded ANSI so only the two contrast colors remain.
+                            } else {
+                                write!(handle, "{}", chunk.raw())?;
+                                self.ansi_style.update(chunk);
+                            }
                         }
                     }
                 }
@@ -872,7 +913,7 @@ impl Printer for InteractivePrinter<'_> {
                                     write!(
                                         handle,
                                         "{}{}\n{}",
-                                        as_terminal_escaped(
+                                        as_terminal_escaped_with_contrast(
                                             style,
                                             &format!(
                                                 "{}{}",
@@ -882,7 +923,8 @@ impl Printer for InteractivePrinter<'_> {
                                             self.config.true_color,
                                             self.config.colored_output,
                                             self.config.use_italic_text,
-                                            background_color
+                                            background_color,
+                                            contrast,
                                         ),
                                         self.ansi_style.to_reset_sequence(),
                                         panel_wrap.clone().unwrap()
@@ -914,21 +956,26 @@ impl Printer for InteractivePrinter<'_> {
                             write!(
                                 handle,
                                 "{}",
-                                as_terminal_escaped(
+                                as_terminal_escaped_with_contrast(
                                     style,
                                     &format!("{}{line_buf}", self.ansi_style),
                                     self.config.true_color,
                                     self.config.colored_output,
                                     self.config.use_italic_text,
-                                    background_color
+                                    background_color,
+                                    contrast,
                                 )
                             )?;
                         }
 
                         // ANSI escape passthrough.
                         _ => {
-                            write!(handle, "{}", chunk.raw())?;
-                            self.ansi_style.update(chunk);
+                            if contrast.is_some() {
+                                // Drop embedded ANSI so only the two contrast colors remain.
+                            } else {
+                                write!(handle, "{}", chunk.raw())?;
+                                self.ansi_style.update(chunk);
+                            }
                         }
                     }
                 }
@@ -974,6 +1021,34 @@ pub struct Colors {
 impl Colors {
     fn plain() -> Self {
         Colors::default()
+    }
+
+    /// Decorations use the same two colors as content in contrast mode.
+    fn contrast(contrast: crate::contrast::ContrastColors) -> Self {
+        let fg = nu_ansi_term::Color::Rgb(
+            contrast.foreground.r,
+            contrast.foreground.g,
+            contrast.foreground.b,
+        );
+        let bg = nu_ansi_term::Color::Rgb(
+            contrast.background.r,
+            contrast.background.g,
+            contrast.background.b,
+        );
+        let style = Style {
+            foreground: Some(fg),
+            background: Some(bg),
+            ..Style::default()
+        };
+        Colors {
+            grid: style,
+            rule: style,
+            header_value: style.bold(),
+            git_added: style,
+            git_removed: style,
+            git_modified: style,
+            line_number: style,
+        }
     }
 
     fn colored(theme: &Theme, true_color: bool) -> Self {

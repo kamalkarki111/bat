@@ -108,6 +108,21 @@ pub fn build_app(interactive_output: bool) -> Command {
                 ),
         )
         .arg(
+            Arg::new("json-output")
+                .long("json-output")
+                .action(ArgAction::SetTrue)
+                .help("Emit JSON array of lines (requires --plain / -p).")
+                .long_help(
+                    "Output file contents as a JSON array instead of terminal text. \
+                     Each element is an object with fields `line_number`, `text`, and \
+                     `syntax_tokens` (highlighted spans with colors and font styles).\n\n\
+                     This flag ONLY works together with `--plain` / `-p`. Without `--plain`, \
+                     bat exits with an error. Decorations, paging chrome, and normal ANSI \
+                     highlighting are not used; a single JSON document is written per file.\n\n\
+                     Example: bat --plain --json-output src/main.rs",
+                ),
+        )
+        .arg(
             Arg::new("language")
                 .short('l')
                 .long("language")
@@ -291,6 +306,25 @@ pub fn build_app(interactive_output: bool) -> Command {
                      only enables colors if an interactive terminal is detected - \
                      colors are automatically disabled if the output goes to a pipe.\n\
                      Possible values: *auto*, never, always.",
+                ),
+        )
+        .arg(
+            Arg::new("contrast")
+                .long("contrast")
+                .overrides_with("contrast")
+                .num_args(2)
+                .value_names(["fg", "bg"])
+                .help("Two-color mode: text and background colors; prints contrast ratio.")
+                .long_help(
+                    "Render the file using only two colors: the first is used for all text \
+                     (foreground), the second for the background. Syntax highlighting themes \
+                     are overridden so only these colors appear. After each file, bat prints \
+                     the WCAG 2.x contrast ratio between the two colors.\n\n\
+                     Colors may be CSS-like names (white, black, red, green, blue, yellow, \
+                     cyan, magenta, gray, orange, …) or hex (#RRGGBB / RRGGBB / #RGB).\n\n\
+                     Example: bat --contrast white black README.md\n\
+                     Example: bat --contrast '#eeeeee' '#1a1a1a' src/main.rs\n\n\
+                     This flag is optional; omitting it leaves normal highlighting unchanged.",
                 ),
         )
         .arg(

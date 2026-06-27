@@ -21,6 +21,7 @@ use crate::input::{new_file_input, new_stdin_input};
 use bat::{
     bat_warning,
     config::{Config, VisibleLines},
+    contrast_from_names,
     error::*,
     input::Input,
     line_range::{HighlightedLineRanges, LineRange, LineRanges},
@@ -273,6 +274,23 @@ impl App {
     }
 
     pub fn config(&self, inputs: &[Input]) -> Result<Config<'_>> {
+        let json_output = self.matches.get_flag("json-output");
+        let plain_requested = self.matches.get_count("plain") > 0
+            || self
+                .matches
+                .get_many::<String>("style")
+                .is_some_and(|vals| {
+                    vals.flat_map(|s| s.split(','))
+                        .any(|part| part.trim() == "plain")
+                });
+
+        if json_output && !plain_requested {
+            return Err(
+                "`--json-output` can only be used together with `--plain` / `-p` (or `--style=plain`)"
+                    .into(),
+            );
+        }
+
         let style_components = self.style_components()?;
 
         let extra_plain = self.matches.get_count("plain") > 1;
@@ -287,7 +305,11 @@ impl App {
             .and_then(Iterator::max)
             .unwrap_or_default();
 
-        let paging_mode = match self.matches.get_one::<String>("paging").map(|s| s.as_str()) {
+        let paging_mode = if json_output {
+            // JSON must be a single machine-readable document — never page it.
+            PagingMode::Never
+        } else {
+            match self.matches.get_one::<String>("paging").map(|s| s.as_str()) {
             Some("always") => {
                 // Disable paging if the second -p (or -pp) is specified after --paging=always
                 if extra_plain && plain_last_index > paging_last_index {
@@ -320,6 +342,7 @@ impl App {
                 }
             }
             _ => unreachable!("other values for --paging are not allowed"),
+            }
         };
 
         let mut syntax_mapping = SyntaxMapping::new();
@@ -371,8 +394,55 @@ impl App {
                 }
             });
 
+        let contrast = match self
+            .matches
+            .get_many::<String>("contrast")
+            .map(|v| v.collect::<Vec<_>>())
+        {
+            Some(colors) if colors.len() == 2 => {
+                Some(contrast_from_names(colors[0], colors[1]).map_err(Error::from)?)
+            }
+            Some(_) => {
+                return Err("`--contrast` requires exactly two color names (fg bg)".into());
+            }
+            None => None,
+        };
+        let contrast_enabled = contrast.is_some();
+
+        let mut colored_output = self.matches.get_flag("force-colorization")
+            || match self.matches.get_one::<String>("color").map(|s| s.as_str()) {
+                Some("always") => true,
+                Some("never") => false,
+                Some("auto") => !env_no_color() && self.interactive_output,
+                _ => unreachable!("other values for --color are not allowed"),
+            };
+        // Contrast mode needs colored output so the two colors are applied.
+        if contrast_enabled {
+            colored_output = true;
+        }
+
+        let mut loop_through = !(self.interactive_output
+            || self.matches.get_one::<String>("color").map(|s| s.as_str()) == Some("always")
+            || self
+                .matches
+                .get_one::<String>("decorations")
+                .map(|s| s.as_str())
+                == Some("always")
+            || self.matches.get_flag("force-colorization")
+            || self.number_from_cli
+            || contrast_enabled
+            || json_output);
+        // Always use the interactive printer path for contrast mode.
+        if contrast_enabled {
+            loop_through = false;
+        }
+        // JSON path uses JsonPrinter (not SimplePrinter loop-through).
+        if json_output {
+            loop_through = false;
+        }
+
         Ok(Config {
-            true_color: is_truecolor_terminal(),
+            true_color: is_truecolor_terminal() || contrast_enabled,
             language: self
                 .matches
                 .get_one::<String>("language")
@@ -428,24 +498,10 @@ impl App {
                     }
                 }
             },
-            colored_output: self.matches.get_flag("force-colorization")
-                || match self.matches.get_one::<String>("color").map(|s| s.as_str()) {
-                    Some("always") => true,
-                    Some("never") => false,
-                    Some("auto") => !env_no_color() && self.interactive_output,
-                    _ => unreachable!("other values for --color are not allowed"),
-                },
+            colored_output,
             paging_mode,
             term_width: maybe_term_width.unwrap_or(Term::stdout().size().1 as usize),
-            loop_through: !(self.interactive_output
-                || self.matches.get_one::<String>("color").map(|s| s.as_str()) == Some("always")
-                || self
-                    .matches
-                    .get_one::<String>("decorations")
-                    .map(|s| s.as_str())
-                    == Some("always")
-                || self.matches.get_flag("force-colorization")
-                || self.number_from_cli),
+            loop_through,
             tab_width: self
                 .matches
                 .get_one::<String>("tabs")
@@ -521,6 +577,8 @@ impl App {
             } else {
                 None
             },
+            contrast,
+            json_output,
         })
     }
 
